@@ -1,0 +1,25 @@
+{
+  "name": "Doraemon's 4D Pocket Tracker",
+  "short_name": "4D Pocket",
+  "description": "Complete tasks & study sessions to feed Doraemon Doracakes and unlock 12 interactive gadgets!",
+  "start_url": "./doraemon_4d_pocket.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#FFFFFF",
+  "theme_color": "#0096D6",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "256x256",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
