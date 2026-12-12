@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Take-copter — Tokyo Sky Flight</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; height: 100vh; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0ea5e9; color: #fff; display: flex; flex-direction: column;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 14px; background: rgba(15, 23, 42, 0.55); backdrop-filter: blur(8px);
+      z-index: 10; font-size: 13px; font-weight: 700; flex-wrap: wrap;
+    }
+    .back-link {
+      text-decoration: none; color: #fff; background: #0096D6; padding: 5px 12px;
+      border-radius: 99px; font-size: 12px;
+    }
+    .hud-group { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+    .meter-wrap { display: flex; align-items: center; gap: 6px; }
+    .meter {
+      width: 90px; height: 10px; background: rgba(255,255,255,0.25);
+      border-radius: 99px; overflow: hidden; border: 1px solid rgba(255,255,255,0.4);
+    }
+    .meter-fill { height: 100%; width: 100%; background: linear-gradient(90deg, #ef4444, #facc15, #22c55e); transition: width 0.1s; }
+    .stage { position: relative; flex: 1; width: 100%; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; padding: 20px;
+      background: rgba(15, 23, 42, 0.45); backdrop-filter: blur(4px); z-index: 5;
+    }
+    .card {
+      background: rgba(255,255,255,0.96); color: #0f172a; padding: 22px 26px;
+      border-radius: 24px; max-width: 390px; width: 100%;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.3); border: 3px solid #FFD54F;
+    }
+    .card h2 { margin: 0 0 6px; color: #0096D6; font-size: 22px; }
+    .card p { margin: 0 0 14px; font-size: 13px; color: #475569; line-height: 1.45; }
+    .btn {
+      border: 0; border-radius: 14px; padding: 11px 22px; font-weight: 800; font-size: 15px;
+      background: linear-gradient(135deg, #0096D6, #0284c7); color: #fff; cursor: pointer;
+      box-shadow: 0 4px 14px rgba(2,132,199,0.4); transition: transform 0.12s;
+    }
+    .btn:active { transform: scale(0.96); }
+    .hint {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,0.55); padding: 6px 14px; border-radius: 99px;
+      font-size: 12px; font-weight: 600; pointer-events: none; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="hud-group">
+      <a id="backLink" class="back-link" href="doraemon_4d_pocket.html">← 4D Pocket</a>
+      <span>🚁 Take-copter Flight</span>
+    </div>
+    <div class="hud-group">
+      <div class="meter-wrap">
+        <span>🔋</span>
+        <div class="meter"><div id="batFill" class="meter-fill"></div></div>
+      </div>
+      <span>📏 <span id="distEl">0</span>m</span>
+      <span>🥞 <span id="cakeEl">0</span></span>
+      <span>🏆 <span id="bestEl">0</span>m</span>
+    </div>
+  </div>
+
+  <div class="stage">
+    <canvas id="game"></canvas>
+    <div id="hint" class="hint">Hold Click / Touch / Spacebar to fly up — collect Doracakes for battery!</div>
+    <div id="overlay" class="overlay">
+      <div class="card">
+        <h2 id="ovTitle">Take-copter Tokyo Flight!</h2>
+        <p id="ovDesc">Soar over Nobita's neighborhood and Tokyo Tower! Hold <b>Click / Touch / Spacebar</b> to rev the bamboo-copter. Collect floating <b>Doracakes</b> to recharge your 8-hour battery and dodge crows & Gian's wild baseballs!</p>
+        <button id="startBtn" class="btn">🚁 Put on Take-copter & Fly!</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      if (window.self !== window.top) document.getElementById('backLink').style.display = 'none';
+
+      const canvas = document.getElementById('game');
+      const ctx = canvas.getContext('2d');
+      const batFill = document.getElementById('batFill');
+      const distEl = document.getElementById('distEl');
+      const cakeEl = document.getElementById('cakeEl');
+      const bestEl = document.getElementById('bestEl');
+      const overlay = document.getElementById('overlay');
+      const ovTitle = document.getElementById('ovTitle');
+      const ovDesc = document.getElementById('ovDesc');
+      const startBtn = document.getElementById('startBtn');
+
+      let W = 800, H = 450;
+      function resize() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        W = canvas.width = Math.max(300, rect.width);
+        H = canvas.height = Math.max(260, rect.height);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      // Web Audio synthesizer (no external files)
+      let audioCtx = null;
+      function initAudio() {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+      }
+      function playTone(freq, type, dur, vol = 0.08, slideTo = null) {
+        if (!audioCtx) return;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + dur);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+        osc.connect(gain); gain.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + dur);
+      }
+
+      let bestDist = Number(localStorage.getItem('takecopter_best') || 0);
+      bestEl.textContent = bestDist;
+
+      let state = 'menu'; // menu, play, over
+      let pressing = false;
+      let player, distance, cakes, battery, speed, frame, obstacles, pickups, clouds, buildings, particles;
+
+      function resetGame() {
+        player = { x: W * 0.22, y: H * 0.45, vy: 0, bladeAngle: 0, tilt: 0 };
+        distance = 0; cakes = 0; battery = 100; speed = 3.2; frame = 0;
+        obstacles = []; pickups = []; particles = [];
+        clouds = Array.from({ length: 7 }, (_, i) => ({
+          x: (i / 7) * W + Math.random() * 120,
+          y: 35 + Math.random() * (H * 0.45),
+          s: 0.6 + Math.random() * 0.7
+        }));
+        buildings = Array.from({ length: 14 }, (_, i) => ({
+          x: i * 95,
+          w: 68 + Math.random() * 34,
+          h: 48 + Math.random() * 68,
+          roof: ['#ef4444', '#0284c7', '#f59e0b', '#10b981', '#64748b'][i % 5],
+          isLot: i % 6 === 3
+        }));
+        state = 'play';
+        overlay.style.display = 'none';
+      }
+
+      function setPress(v) {
+        pressing = v;
+        if (v && state === 'play') playTone(160, 'triangle', 0.08, 0.04, 240);
+      }
+
+      canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); initAudio(); setPress(true); });
+      window.addEventListener('pointerup', () => setPress(false));
+      window.addEventListener('keydown', (e) => {
+        if (e.code === 'Space' || e.code === 'ArrowUp') {
+          e.preventDefault(); initAudio(); setPress(true);
+        }
+      });
+      window.addEventListener('keyup', (e) => {
+        if (e.code === 'Space' || e.code === 'ArrowUp') setPress(false);
+      });
+
+      startBtn.addEventListener('click', () => { initAudio(); resetGame(); });
+
+      function spawnParticles(x, y, color, count = 10) {
+        for (let i = 0; i < count; i++) {
+          const ang = Math.random() * Math.PI * 2;
+          const sp = 1.5 + Math.random() * 3.5;
+          particles.push({ x, y, vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, r: 3 + Math.random() * 3, life: 1, color });
+        }
+      }
+
+      function drawSky() {
+        // Day -> Sunset -> Twilight cycle based on distance
+        const phase = (distance % 900) / 900;
+        const grad = ctx.createLinearGradient(0, 0, 0, H);
+        if (phase < 0.45) {
+          grad.addColorStop(0, '#0284c7'); grad.addColorStop(0.65, '#7dd3fc'); grad.addColorStop(1, '#e0f2fe');
+        } else if (phase < 0.72) {
+          grad.addColorStop(0, '#4338ca'); grad.addColorStop(0.5, '#f97316'); grad.addColorStop(1, '#fde68a');
+        } else {
+          grad.addColorStop(0, '#0f172a'); grad.addColorStop(0.6, '#1e3a8a'); grad.addColorStop(1, '#312e81');
+        }
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, W, H);
+
+        // Sun or Moon
+        ctx.save();
+        ctx.fillStyle = phase > 0.72 ? '#fef9c3' : '#fde047';
+        ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 24;
+        ctx.beginPath();
+        ctx.arc(W * 0.82, H * 0.22, phase > 0.72 ? 22 : 28, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        // Parallax Tokyo Tower
+        const tx = ((W * 1.15 - (distance * 0.35) % (W + 260)) + W + 260) % (W + 260) - 100;
+        const baseY = H - 38;
+        ctx.save();
+        ctx.strokeStyle = phase > 0.72 ? '#f87171' : '#dc2626';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(tx - 24, baseY); ctx.lineTo(tx - 5, baseY - 140);
+        ctx.moveTo(tx + 24, baseY); ctx.lineTo(tx + 5, baseY - 140);
+        ctx.moveTo(tx, baseY - 140); ctx.lineTo(tx, baseY - 172);
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(tx - 14, baseY - 72, 28, 8);
+        ctx.fillRect(tx - 9, baseY - 118, 18, 6);
+        ctx.restore();
+
+        // Clouds
+        clouds.forEach(c => {
+          ctx.fillStyle = phase > 0.72 ? 'rgba(148,163,184,0.35)' : 'rgba(255,255,255,0.86)';
+          ctx.beginPath();
+          ctx.arc(c.x, c.y, 18 * c.s, 0, Math.PI * 2);
+          ctx.arc(c.x + 18 * c.s, c.y - 6 * c.s, 22 * c.s, 0, Math.PI * 2);
+          ctx.arc(c.x + 38 * c.s, c.y, 16 * c.s, 0, Math.PI * 2);
+          ctx.fill();
+        });
+
+        // Neighborhood rooftops & iconic vacant lot pipes
+        buildings.forEach(b => {
+          const by = H - b.h - 22;
+          if (b.isLot) {
+            // Vacant lot grass + 3 concrete pipes!
+            ctx.fillStyle = '#4ade80';
+            ctx.fillRect(b.x, H - 30, b.w + 18, 30);
+            const px = b.x + 22, py = H - 32;
+            [[px, py], [px + 22, py], [px + 11, py - 18]].forEach(([cx, cy]) => {
+              ctx.fillStyle = '#cbd5e1'; ctx.strokeStyle = '#64748b'; ctx.lineWidth = 2;
+              ctx.beginPath(); ctx.arc(cx, cy, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+              ctx.fillStyle = '#475569';
+              ctx.beginPath(); ctx.arc(cx, cy, 6, 0, Math.PI * 2); ctx.fill();
+            });
+          } else {
+            ctx.fillStyle = '#f8fafc';
+            ctx.fillRect(b.x, by, b.w, b.h + 22);
+            ctx.fillStyle = b.roof;
+            ctx.beginPath();
+            ctx.moveTo(b.x - 6, by + 2);
+            ctx.lineTo(b.x + b.w / 2, by - 18);
+            ctx.lineTo(b.x + b.w + 6, by + 2);
+            ctx.closePath();
+            ctx.fill();
+            // Windows
+            ctx.fillStyle = phase > 0.72 ? '#fde047' : '#bae6fd';
+            ctx.fillRect(b.x + 10, by + 12, 14, 14);
+            ctx.fillRect(b.x + b.w - 24, by + 12, 14, 14);
+          }
+        });
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, H - 22, W, 22);
+      }
+
+      function drawDoraemonPilot(p) {
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.tilt);
+
+        // Cape / Wind trail
+        if (pressing && battery > 0) {
+          ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(-26, 4); ctx.lineTo(-46 - Math.random() * 14, 4);
+          ctx.moveTo(-24, 14); ctx.lineTo(-40 - Math.random() * 12, 14);
+          ctx.stroke();
+        }
+
+        // Body (horizontal flying pose)
+        ctx.fillStyle = '#0096D6'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.ellipse(-10, 12, 18, 12, 0.15, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.ellipse(-8, 16, 12, 7, 0.15, 0, Math.PI * 2); ctx.fill();
+
+        // Red collar & bell
+        ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(2, 2); ctx.lineTo(4, 18); ctx.stroke();
+        ctx.fillStyle = '#FFD54F'; ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(6, 16, 4.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // Head
+        ctx.fillStyle = '#0096D6'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2.2;
+        ctx.beginPath(); ctx.arc(12, 2, 17, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(15, 5, 13, 0, Math.PI * 2); ctx.fill();
+
+        // Eye & Nose
+        ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.ellipse(20, -4, 4.5, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(21.5, -4, 2, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#ef4444';
+        ctx.beginPath(); ctx.arc(27, 2, 3.5, 0, Math.PI * 2); ctx.fill();
+
+        // Take-copter on top of head!
+        ctx.fillStyle = '#FFD54F'; ctx.strokeStyle = '#78350f'; ctx.lineWidth = 1.8;
+        ctx.beginPath(); ctx.ellipse(12, -15, 8, 3.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillRect(10.5, -24, 3, 9);
+        const bladeW = 14 + Math.abs(Math.cos(p.bladeAngle)) * 16;
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath(); ctx.ellipse(12, -25, bladeW, 3.2, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        ctx.restore();
+      }
+
+      function drawDoracake(x, y) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.fillStyle = '#d97706'; ctx.strokeStyle = '#78350f'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(0, 0, 14, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#f59e0b';
+        ctx.beginPath(); ctx.ellipse(0, -2, 11, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#451a03'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(-11, 2); ctx.quadraticCurveTo(0, 7, 11, 2); ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawObstacle(o) {
+        ctx.save();
+        ctx.translate(o.x, o.y);
+        if (o.type === 'crow') {
+          const flap = Math.sin(frame * 0.25 + o.phase) * 8;
+          ctx.fillStyle = '#1e293b';
+          ctx.beginPath(); ctx.ellipse(0, 0, 15, 9, 0, 0, Math.PI * 2); ctx.fill();
+          ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4; ctx.lineCap = 'round';
+          ctx.beginPath(); ctx.moveTo(-4, -2); ctx.lineTo(6, -12 + flap); ctx.stroke();
+          ctx.fillStyle = '#f59e0b';
+          ctx.beginPath(); ctx.moveTo(-14, -2); ctx.lineTo(-22, 1); ctx.lineTo(-14, 4); ctx.fill();
+          ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-9, -3, 2, 0, Math.PI * 2); ctx.fill();
+        } else {
+          // Gian's spinning wild baseball
+          ctx.rotate(frame * 0.2);
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#334155'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(0, 0, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = '#ef4444'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(-7, 0, 7, -0.9, 0.9); ctx.stroke();
+          ctx.beginPath(); ctx.arc(7, 0, 7, Math.PI - 0.9, Math.PI + 0.9); ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      function gameOver(reason) {
+        state = 'over';
+        playTone(220, 'sawtooth', 0.35, 0.09, 75);
+        const finalM = Math.floor(distance);
+        if (finalM > bestDist) {
+          bestDist = finalM;
+          localStorage.setItem('takecopter_best', String(bestDist));
+          bestEl.textContent = bestDist;
+        }
+        ovTitle.textContent = reason === 'battery' ? '🔋 Take-copter Battery Empty!' : '💥 Bonk! Safe Crash Landing!';
+        ovDesc.innerHTML = `You flew <b>${finalM} meters</b> over Tokyo and grabbed <b>${cakes} Doracakes</b>! Best flight: <b>${bestDist}m</b>.`;
+        startBtn.textContent = '🚁 Fly Again!';
+        overlay.style.display = 'flex';
+      }
+
+      function loop() {
+        frame++;
+        if (state === 'play') {
+          speed = Math.min(7.2, 3.2 + distance * 0.0025);
+          distance += speed * 0.14;
+
+          // Physics
+          if (pressing && battery > 0) {
+            player.vy -= 0.56;
+            battery = Math.max(0, battery - 0.14);
+            player.bladeAngle += 0.75;
+            if (frame % 7 === 0) playTone(195, 'sine', 0.04, 0.015);
+          } else {
+            player.vy += 0.32;
+            battery = Math.max(0, battery - 0.03);
+            player.bladeAngle += 0.25;
+          }
+          player.vy = Math.max(-6.8, Math.min(6.8, player.vy));
+          player.y += player.vy;
+          player.tilt = Math.max(-0.35, Math.min(0.45, player.vy * 0.06));
+
+          // Ceiling / Ground bounds
+          if (player.y < 32) { player.y = 32; player.vy = 0; }
+          if (player.y > H - 40) {
+            gameOver(battery <= 0 ? 'battery' : 'ground');
+          }
+
+          // Scroll clouds & buildings
+          clouds.forEach(c => { c.x -= speed * 0.3; if (c.x < -80) { c.x = W + 60; c.y = 35 + Math.random() * (H * 0.45); } });
+          buildings.forEach(b => { b.x -= speed * 0.7; if (b.x + b.w < -20) b.x = W + 40; });
+
+          // Spawn obstacles & Doracake batteries
+          if (frame % Math.max(42, Math.floor(85 - distance * 0.04)) === 0) {
+            obstacles.push({
+              x: W + 30,
+              y: 45 + Math.random() * (H - 125),
+              vx: speed + 1.2 + Math.random() * 1.8,
+              type: Math.random() < 0.6 ? 'crow' : 'ball',
+              phase: Math.random() * 6
+            });
+          }
+          if (frame % 75 === 0) {
+            pickups.push({ x: W + 20, y: 50 + Math.random() * (H - 130), bob: Math.random() * 6 });
+          }
+
+          // Update pickups
+          for (let i = pickups.length - 1; i >= 0; i--) {
+            const pk = pickups[i];
+            pk.x -= speed;
+            const py = pk.y + Math.sin(frame * 0.08 + pk.bob) * 8;
+            if (Math.hypot(pk.x - player.x, py - player.y) < 30) {
+              cakes++;
+              battery = Math.min(100, battery + 24);
+              playTone(587, 'sine', 0.14, 0.08, 880);
+              spawnParticles(pk.x, py, '#fde047', 12);
+              pickups.splice(i, 1);
+            } else if (pk.x < -30) pickups.splice(i, 1);
+          }
+
+          // Update obstacles
+          for (let i = obstacles.length - 1; i >= 0; i--) {
+            const o = obstacles[i];
+            o.x -= o.vx;
+            if (o.type === 'crow') o.y += Math.sin(frame * 0.07 + o.phase) * 0.9;
+            if (Math.hypot(o.x - player.x, o.y - player.y) < 25) {
+              spawnParticles(player.x, player.y, '#ef4444', 18);
+              gameOver('hit');
+              break;
+            }
+            if (o.x < -40) obstacles.splice(i, 1);
+          }
+
+          // Update HUD
+          distEl.textContent = Math.floor(distance);
+          cakeEl.textContent = cakes;
+          batFill.style.width = battery + '%';
+        } else if (state === 'menu') {
+          if (!player) resetGame(), state = 'menu', overlay.style.display = 'flex';
+          player.bladeAngle += 0.35;
+          player.y = H * 0.45 + Math.sin(frame * 0.05) * 10;
+          clouds.forEach(c => { c.x -= 0.5; if (c.x < -80) c.x = W + 60; });
+        }
+
+        // Draw frame
+        drawSky();
+        if (pickups) pickups.forEach(pk => drawDoracake(pk.x, pk.y + Math.sin(frame * 0.08 + pk.bob) * 8));
+        if (obstacles) obstacles.forEach(drawObstacle);
+        if (player) drawDoraemonPilot(player);
+        if (particles) {
+          for (let i = particles.length - 1; i >= 0; i--) {
+            const pt = particles[i];
+            pt.x += pt.vx; pt.y += pt.vy; pt.life -= 0.035;
+            if (pt.life <= 0) { particles.splice(i, 1); continue; }
+            ctx.globalAlpha = pt.life; ctx.fillStyle = pt.color;
+            ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.r, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+        }
+        requestAnimationFrame(loop);
+      }
+
+      window.onload = function () { loop(); };
+    })();
+  </script>
+</body>
+</html>

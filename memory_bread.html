@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Memory Bread — Anki-Pan Study Trainer</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; font-family: 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+      color: #78350f; display: flex; flex-direction: column;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 16px; background: #92400e; color: #fff; font-size: 13px; font-weight: 700; flex-wrap: wrap;
+    }
+    .back-link { text-decoration: none; color: #78350f; background: #fde68a; padding: 5px 12px; border-radius: 99px; font-size: 12px; }
+    .tabs { display: flex; gap: 6px; }
+    .tab {
+      border: 0; border-radius: 99px; padding: 6px 14px; font-size: 12px; font-weight: 800;
+      cursor: pointer; background: rgba(255,255,255,0.2); color: #fff;
+    }
+    .tab.active { background: #fde68a; color: #78350f; }
+
+    .main { flex: 1; max-width: 780px; width: 100%; margin: 0 auto; padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+    @media (max-width: 640px) { .grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: #fff; border: 2px solid #fcd34d; border-radius: 20px; padding: 14px;
+      box-shadow: 0 6px 18px rgba(146,64,14,0.08);
+    }
+    .card h3 { margin: 0 0 10px; font-size: 15px; color: #92400e; }
+    .bread-stage { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    canvas { border-radius: 16px; cursor: pointer; max-width: 100%; touch-action: manipulation; }
+
+    .input, textarea {
+      width: 100%; border: 1.5px solid #fbbf24; border-radius: 10px; padding: 8px 10px;
+      font-size: 13px; font-family: inherit; margin-bottom: 8px;
+    }
+    .btn {
+      border: 0; border-radius: 10px; padding: 9px 14px; font-weight: 800; font-size: 13px;
+      cursor: pointer; transition: transform 0.1s;
+    }
+    .btn:active { transform: scale(0.96); }
+    .btn-amber { background: #d97706; color: #fff; }
+    .btn-green { background: #10b981; color: #fff; }
+    .btn-soft { background: #fef3c7; color: #92400e; border: 1.5px solid #f59e0b; }
+
+    .meter-bar { height: 10px; background: #fef3c7; border-radius: 99px; overflow: hidden; border: 1px solid #f59e0b; }
+    .meter-fill { height: 100%; background: linear-gradient(90deg, #10b981, #f59e0b, #ef4444); width: 0%; transition: width 0.3s; }
+
+    .deck-list { max-height: 170px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+    .deck-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 7px 10px; font-size: 12px;
+    }
+    .badge { padding: 2px 8px; border-radius: 99px; font-size: 11px; font-weight: 800; }
+    .eaten { background: #dcfce7; color: #166534; }
+    .uneaten { background: #fef3c7; color: #92400e; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <a id="backLink" class="back-link" href="doraemon_4d_pocket.html">← 4D Pocket</a>
+      <span>🍞 Memory Bread (Anki-Pan)</span>
+    </div>
+    <div class="tabs">
+      <button id="tabBake" class="tab active">🍞 Press & Eat</button>
+      <button id="tabQuiz" class="tab">📝 Recall Quiz</button>
+    </div>
+  </div>
+
+  <div class="main">
+    <!-- PRESS & EAT MODE -->
+    <div id="viewBake" class="grid">
+      <div class="card bread-stage">
+        <h3 id="breadPrompt">1. Pick or Add a Study Fact → Press onto Bread!</h3>
+        <canvas id="breadCanvas" width="260" height="240"></canvas>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;">
+          <button id="pressBtn" class="btn btn-amber">📖 Press onto Textbook</button>
+          <button id="biteBtn" class="btn btn-green" disabled style="opacity:0.5;">😋 Take a Bite!</button>
+        </div>
+        <div style="width:100%;margin-top:4px;">
+          <div style="display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:4px;">
+            <span>Nobita's Tummy Meter</span>
+            <span id="tummyTxt">0% Full</span>
+          </div>
+          <div class="meter-bar"><div id="tummyFill" class="meter-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>📚 Your Study Textbook Deck</h3>
+        <input id="qInput" class="input" placeholder="Term / Question (e.g. Pythagoras Theorem)" maxlength="50" />
+        <input id="aInput" class="input" placeholder="Fact / Answer (e.g. a² + b² = c²)" maxlength="80" />
+        <button id="addCardBtn" class="btn btn-soft" style="width:100%;">+ Add Page to Textbook</button>
+
+        <div id="deckList" class="deck-list"></div>
+      </div>
+    </div>
+
+    <!-- QUIZ MODE -->
+    <div id="viewQuiz" class="card hidden" style="text-align:center;padding:24px;">
+      <h3>🧠 Exam Recall Check (Only Memorized Slices!)</h3>
+      <div id="quizBody">
+        <p id="quizQ" style="font-size:20px;font-weight:800;color:#0f172a;margin:16px 0;"></p>
+        <p id="quizA" style="font-size:16px;font-weight:700;color:#059669;background:#ecfdf5;padding:12px;border-radius:12px;display:none;"></p>
+        <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:14px;">
+          <button id="revealBtn" class="btn btn-amber">👀 Reveal Answer</button>
+          <button id="nextQBtn" class="btn btn-green">➡ Next Card</button>
+        </div>
+      </div>
+      <p id="quizScore" style="font-size:12px;color:#78350f;margin-top:14px;font-weight:700;"></p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      if (window.self !== window.top) document.getElementById('backLink').style.display = 'none';
+
+      const STORAGE = 'ankipan_deck_v2';
+      let deck = JSON.parse(localStorage.getItem(STORAGE) || 'null') || [
+        { id: 1, q: 'Pythagoras Theorem', a: 'a² + b² = c²', eaten: false },
+        { id: 2, q: 'Speed of Light', a: '299,792 km/s', eaten: false },
+        { id: 3, q: 'Powerhouse of the Cell', a: 'Mitochondria', eaten: false },
+        { id: 4, q: 'Doraemon\'s Birth Year', a: 'September 3, 2112', eaten: false }
+      ];
+      let selectedId = deck[0]?.id || null;
+      let stamped = false;
+      let bites = [];
+      let tummy = 0;
+
+      const canvas = document.getElementById('breadCanvas');
+      const ctx = canvas.getContext('2d');
+      const deckList = document.getElementById('deckList');
+      const pressBtn = document.getElementById('pressBtn');
+      const biteBtn = document.getElementById('biteBtn');
+      const breadPrompt = document.getElementById('breadPrompt');
+      const tummyFill = document.getElementById('tummyFill');
+      const tummyTxt = document.getElementById('tummyTxt');
+
+      let audioCtx = null;
+      function sound(type) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        if (type === 'stamp') {
+          osc.type = 'triangle'; osc.frequency.setValueAtTime(140, audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(55, audioCtx.currentTime + 0.14);
+          g.gain.setValueAtTime(0.18, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.15);
+          osc.connect(g); g.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.16);
+        } else if (type === 'crunch') {
+          // Synthesized bite crunch using filtered noise
+          const buf = audioCtx.createBuffer(1, audioCtx.sampleRate * 0.12, audioCtx.sampleRate);
+          const data = buf.getChannelData(0);
+          for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (data.length * 0.35));
+          const src = audioCtx.createBufferSource(); src.buffer = buf;
+          const flt = audioCtx.createBiquadFilter(); flt.type = 'bandpass'; flt.frequency.value = 1100;
+          src.connect(flt); flt.connect(audioCtx.destination); src.start();
+        } else {
+          osc.type = 'sine'; osc.frequency.setValueAtTime(523, audioCtx.currentTime);
+          osc.frequency.exponentialRampToValueAtTime(880, audioCtx.currentTime + 0.25);
+          g.gain.setValueAtTime(0.1, audioCtx.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.26);
+          osc.connect(g); g.connect(audioCtx.destination); osc.start(); osc.stop(audioCtx.currentTime + 0.27);
+        }
+      }
+
+      function save() { localStorage.setItem(STORAGE, JSON.stringify(deck)); }
+
+      function drawBread() {
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+
+        // Bread slice silhouette
+        ctx.beginPath();
+        ctx.moveTo(45, 76);
+        ctx.bezierCurveTo(22, 34, 72, 14, 130, 14);
+        ctx.bezierCurveTo(188, 14, 238, 34, 215, 76);
+        ctx.lineTo(215, 206);
+        ctx.quadraticCurveTo(215, 224, 195, 224);
+        ctx.lineTo(65, 224);
+        ctx.quadraticCurveTo(45, 224, 45, 206);
+        ctx.closePath();
+
+        // Crust + crumb
+        ctx.fillStyle = '#fde68a';
+        ctx.fill();
+        ctx.lineWidth = 10;
+        ctx.strokeStyle = '#b45309';
+        ctx.stroke();
+
+        // Toasted inner texture
+        ctx.fillStyle = '#fef3c7';
+        ctx.fillRect(62, 68, 136, 138);
+
+        // Printed textbook ink if stamped
+        const card = deck.find(c => c.id === selectedId);
+        if (stamped && card) {
+          ctx.fillStyle = '#7c2d12';
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 14px Georgia, serif';
+          wrapText(ctx, card.q, 130, 92, 135, 18);
+          ctx.strokeStyle = 'rgba(124,45,18,0.35)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.moveTo(75, 126); ctx.lineTo(185, 126); ctx.stroke();
+          ctx.font = 'bold 15px Georgia, serif';
+          ctx.fillStyle = '#b91c1c';
+          wrapText(ctx, card.a, 130, 148, 135, 19);
+        } else {
+          ctx.fillStyle = 'rgba(180,83,9,0.45)';
+          ctx.textAlign = 'center';
+          ctx.font = 'bold 13px sans-serif';
+          ctx.fillText('Fresh Slice Ready!', 130, 126);
+          ctx.font = '12px sans-serif';
+          ctx.fillText('Click "Press onto Textbook"', 130, 148);
+        }
+
+        // Bite cutouts!
+        ctx.globalCompositeOperation = 'destination-out';
+        bites.forEach(b => {
+          ctx.beginPath();
+          ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+      }
+
+      function wrapText(c, text, x, y, maxW, lh) {
+        const words = text.split(' '); let line = '';
+        for (let n = 0; n < words.length; n++) {
+          const test = line + words[n] + ' ';
+          if (c.measureText(test).width > maxW && n > 0) { c.fillText(line, x, y); line = words[n] + ' '; y += lh; }
+          else line = test;
+        }
+        c.fillText(line, x, y);
+      }
+
+      function renderDeck() {
+        deckList.innerHTML = '';
+        deck.forEach(c => {
+          const row = document.createElement('div');
+          row.className = 'deck-item';
+          row.style.borderColor = c.id === selectedId ? '#d97706' : '#fde68a';
+          row.style.background = c.id === selectedId ? '#fef3c7' : '#fffbeb';
+          row.innerHTML = `
+            <div style="cursor:pointer;flex:1;min-width:0;" data-sel="${c.id}">
+              <div style="font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.q}</div>
+              <div style="color:#92400e;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${c.a}</div>
+            </div>
+            <span class="badge ${c.eaten ? 'eaten' : 'uneaten'}">${c.eaten ? '🧠 Memorized' : '📖 Ready'}</span>
+          `;
+          row.querySelector('[data-sel]').addEventListener('click', () => {
+            selectedId = c.id; stamped = false; bites = [];
+            biteBtn.disabled = true; biteBtn.style.opacity = '0.5';
+            breadPrompt.textContent = `Selected: "${c.q}" — Press onto bread!`;
+            renderDeck(); drawBread();
+          });
+          deckList.appendChild(row);
+        });
+      }
+
+      function takeBite(bx, by) {
+        if (!stamped) return;
+        sound('crunch');
+        const presetBites = [
+          { x: 76, y: 65, r: 42 }, { x: 185, y: 68, r: 44 },
+          { x: 130, y: 120, r: 52 }, { x: 85, y: 185, r: 50 }, { x: 175, y: 185, r: 54 }
+        ];
+        const pt = bx != null ? { x: bx, y: by, r: 44 } : presetBites[Math.min(bites.length, presetBites.length - 1)];
+        bites.push(pt);
+        drawBread();
+
+        if (bites.length >= 4) {
+          const card = deck.find(c => c.id === selectedId);
+          if (card) card.eaten = true;
+          save();
+          sound('win');
+          tummy = Math.min(100, tummy + 22);
+          tummyFill.style.width = tummy + '%';
+          tummyTxt.textContent = tummy >= 90 ? '100% Full! (Careful Nobita! 😵‍💫)' : `${tummy}% Full`;
+          breadPrompt.textContent = '✨ Slice finished! 100% Memorized in your brain!';
+          stamped = false; biteBtn.disabled = true; biteBtn.style.opacity = '0.5';
+          setTimeout(() => { bites = []; drawBread(); renderDeck(); }, 550);
+        } else {
+          breadPrompt.textContent = `Crunch! Take ${4 - bites.length} more bite(s) to finish memorizing!`;
+        }
+      }
+
+      pressBtn.addEventListener('click', () => {
+        if (!selectedId && deck.length) selectedId = deck[0].id;
+        if (!selectedId) return;
+        stamped = true; bites = [];
+        sound('stamp');
+        biteBtn.disabled = false; biteBtn.style.opacity = '1';
+        breadPrompt.textContent = '📖 Stamped! Click the toast (or Bite button) 4 times to eat it!';
+        drawBread();
+      });
+
+      biteBtn.addEventListener('click', () => takeBite());
+      canvas.addEventListener('click', (e) => {
+        if (!stamped) return;
+        const r = canvas.getBoundingClientRect();
+        takeBite((e.clientX - r.left) * (canvas.width / r.width), (e.clientY - r.top) * (canvas.height / r.height));
+      });
+
+      document.getElementById('addCardBtn').addEventListener('click', () => {
+        const q = document.getElementById('qInput').value.trim();
+        const a = document.getElementById('aInput').value.trim();
+        if (!q || !a) return;
+        const item = { id: Date.now(), q, a, eaten: false };
+        deck.unshift(item);
+        selectedId = item.id; stamped = false; bites = [];
+        document.getElementById('qInput').value = '';
+        document.getElementById('aInput').value = '';
+        save(); renderDeck(); drawBread();
+      });
+
+      // Quiz mode
+      let quizIdx = 0;
+      const tabBake = document.getElementById('tabBake'), tabQuiz = document.getElementById('tabQuiz');
+      const viewBake = document.getElementById('viewBake'), viewQuiz = document.getElementById('viewQuiz');
+      const quizQ = document.getElementById('quizQ'), quizA = document.getElementById('quizA'), quizScore = document.getElementById('quizScore');
+
+      function loadQuizCard() {
+        const eatenCards = deck.filter(c => c.eaten);
+        quizScore.textContent = `Memorized Slices: ${eatenCards.length} / ${deck.length}`;
+        if (eatenCards.length === 0) {
+          quizQ.textContent = 'Eat at least 1 Memory Bread slice first to unlock Exam Recall!';
+          quizA.style.display = 'none';
+          return;
+        }
+        const c = eatenCards[quizIdx % eatenCards.length];
+        quizQ.textContent = `Q: ${c.q}`;
+        quizA.textContent = `A: ${c.a}`;
+        quizA.style.display = 'none';
+      }
+
+      tabBake.addEventListener('click', () => {
+        tabBake.classList.add('active'); tabQuiz.classList.remove('active');
+        viewBake.classList.remove('hidden'); viewQuiz.classList.add('hidden');
+      });
+      tabQuiz.addEventListener('click', () => {
+        tabQuiz.classList.add('active'); tabBake.classList.remove('active');
+        viewQuiz.classList.remove('hidden'); viewBake.classList.add('hidden');
+        loadQuizCard();
+      });
+      document.getElementById('revealBtn').addEventListener('click', () => { quizA.style.display = 'block'; sound('win'); });
+      document.getElementById('nextQBtn').addEventListener('click', () => { quizIdx++; loadQuizCard(); });
+
+      renderDeck(); drawBread();
+    })();
+  </script>
+</body>
+</html>

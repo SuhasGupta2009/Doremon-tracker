@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Small Light — Physics Shrink Lab</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; height: 100vh; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #0c4a6e; color: #fff; display: flex; flex-direction: column;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 14px; background: rgba(12,74,110,0.92); font-size: 13px; font-weight: 700; flex-wrap: wrap;
+    }
+    .back-link { text-decoration: none; color: #0c4a6e; background: #7dd3fc; padding: 5px 12px; border-radius: 99px; font-size: 12px; }
+    .btn {
+      border: 0; border-radius: 10px; padding: 6px 12px; font-weight: 800; font-size: 12px; cursor: pointer;
+    }
+    .btn-cyan { background: #38bdf8; color: #082f49; }
+    .btn-white { background: #fff; color: #0c4a6e; }
+    .stage { position: relative; flex: 1; width: 100%; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .tip {
+      position: absolute; bottom: 10px; left: 50%; transform: translateX(-50%);
+      background: rgba(8,47,73,0.78); padding: 6px 14px; border-radius: 99px;
+      font-size: 12px; font-weight: 600; pointer-events: none; white-space: nowrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <a id="backLink" class="back-link" href="doraemon_4d_pocket.html">← 4D Pocket</a>
+      <span>🔦 Small Light Lab</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:10px;">
+      <span>📦 Pocket Box: <b id="boxedEl">0</b>/5</span>
+      <button id="modeBtn" class="btn btn-cyan">🔦 Mode: Shrink Beam</button>
+      <button id="resetBtn" class="btn btn-white">↺ Reset Room</button>
+    </div>
+  </div>
+  <div class="stage">
+    <canvas id="sim"></canvas>
+    <div id="tip" class="tip">Hold & aim the Small Light beam at giant objects to shrink them — then switch to Grab & drop them into the Matchbox!</div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      if (window.self !== window.top) document.getElementById('backLink').style.display = 'none';
+
+      const canvas = document.getElementById('sim');
+      const ctx = canvas.getContext('2d');
+      const boxedEl = document.getElementById('boxedEl');
+      const modeBtn = document.getElementById('modeBtn');
+      const tip = document.getElementById('tip');
+
+      let W = 800, H = 450;
+      function resize() {
+        const r = canvas.parentElement.getBoundingClientRect();
+        W = canvas.width = Math.max(300, r.width);
+        H = canvas.height = Math.max(260, r.height);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      let audioCtx = null;
+      function beamSound(scale) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(300 + (1 - scale) * 520, audioCtx.currentTime);
+        g.gain.setValueAtTime(0.03, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.08);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.09);
+      }
+
+      let mode = 'beam'; // 'beam' or 'grab'
+      let pointer = { x: W * 0.5, y: H * 0.5, down: false };
+      let grabbed = null;
+      let items = [];
+      let sparks = [];
+      let frame = 0;
+
+      function getBoxRect() { return { x: W - 128, y: H - 92, w: 108, h: 66 }; }
+
+      function initItems() {
+        items = [
+          { name: 'Toy Dino', emoji: '🦖', x: W * 0.34, y: H * 0.45, vx: 0, vy: 0, baseR: 54, scale: 1, boxed: false, color: '#22c55e' },
+          { name: 'Heavy Desk', emoji: '📚', x: W * 0.52, y: H * 0.35, vx: 0, vy: 0, baseR: 48, scale: 1, boxed: false, color: '#f59e0b' },
+          { name: 'School Bus', emoji: '🚌', x: W * 0.68, y: H * 0.48, vx: 0, vy: 0, baseR: 56, scale: 1, boxed: false, color: '#eab308' },
+          { name: 'Gian Speaker', emoji: '🔊', x: W * 0.44, y: H * 0.65, vx: 0, vy: 0, baseR: 46, scale: 1, boxed: false, color: '#64748b' },
+          { name: 'Scary Mouse!', emoji: '🐭', x: W * 0.62, y: H * 0.68, vx: 1.4, vy: 0, baseR: 40, scale: 1, boxed: false, color: '#94a3b8' }
+        ];
+        boxedEl.textContent = '0';
+      }
+      initItems();
+
+      modeBtn.addEventListener('click', () => {
+        mode = mode === 'beam' ? 'grab' : 'beam';
+        modeBtn.textContent = mode === 'beam' ? '🔦 Mode: Shrink Beam' : '✋ Mode: Grab & Pack';
+        tip.textContent = mode === 'beam'
+          ? 'Hold & aim the cyan Small Light beam to shrink objects tiny!'
+          : 'Drag shrunk objects (below 35% size) into the Matchbox on the bottom-right!';
+      });
+      document.getElementById('resetBtn').addEventListener('click', initItems);
+
+      function updatePointer(e) {
+        const r = canvas.getBoundingClientRect();
+        pointer.x = (e.clientX - r.left) * (W / r.width);
+        pointer.y = (e.clientY - r.top) * (H / r.height);
+      }
+
+      canvas.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        updatePointer(e);
+        pointer.down = true;
+        if (mode === 'grab') {
+          for (let i = items.length - 1; i >= 0; i--) {
+            const it = items[i];
+            if (it.boxed) continue;
+            const rad = it.baseR * it.scale;
+            if (Math.hypot(pointer.x - it.x, pointer.y - it.y) < Math.max(24, rad)) {
+              grabbed = it;
+              break;
+            }
+          }
+        }
+      });
+      canvas.addEventListener('pointermove', (e) => { updatePointer(e); });
+      window.addEventListener('pointerup', () => {
+        if (grabbed) {
+          const box = getBoxRect();
+          if (grabbed.scale <= 0.42 && grabbed.x > box.x - 10 && grabbed.x < box.x + box.w + 10 && grabbed.y > box.y - 10) {
+            grabbed.boxed = true;
+            beamSound(0.05);
+            boxedEl.textContent = items.filter(i => i.boxed).length;
+          }
+          grabbed = null;
+        }
+        pointer.down = false;
+      });
+
+      function loop() {
+        frame++;
+        // Room background
+        const bg = ctx.createLinearGradient(0, 0, 0, H);
+        bg.addColorStop(0, '#f0f9ff'); bg.addColorStop(0.76, '#e0f2fe'); bg.addColorStop(0.765, '#bae6fd'); bg.addColorStop(1, '#7dd3fc');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+        // Floor shadow line
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.moveTo(0, H - 24); ctx.lineTo(W, H - 24); ctx.stroke();
+
+        // Matchbox collector
+        const box = getBoxRect();
+        ctx.fillStyle = '#fef08a'; ctx.strokeStyle = '#92400e'; ctx.lineWidth = 3;
+        ctx.fillRect(box.x, box.y, box.w, box.h); ctx.strokeRect(box.x, box.y, box.w, box.h);
+        ctx.fillStyle = '#ef4444'; ctx.fillRect(box.x + 8, box.y + 8, box.w - 16, 20);
+        ctx.fillStyle = '#fff'; ctx.font = 'bold 11px sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText('MATCHBOX', box.x + box.w / 2, box.y + 22);
+        ctx.fillStyle = '#78350f'; ctx.font = 'bold 11px sans-serif';
+        ctx.fillText('Drop Tiny Items', box.x + box.w / 2, box.y + 48);
+
+        // Flashlight origin on left
+        const fx = 52, fy = H * 0.52;
+        const ang = Math.atan2(pointer.y - fy, pointer.x - fx);
+
+        // Volumetric beam when active
+        if (mode === 'beam' && pointer.down) {
+          ctx.save();
+          ctx.translate(fx, fy); ctx.rotate(ang);
+          const bgBeam = ctx.createLinearGradient(24, 0, W, 0);
+          bgBeam.addColorStop(0, 'rgba(56,189,248,0.72)');
+          bgBeam.addColorStop(0.6, 'rgba(125,211,252,0.28)');
+          bgBeam.addColorStop(1, 'rgba(186,230,253,0)');
+          ctx.fillStyle = bgBeam;
+          ctx.beginPath(); ctx.moveTo(22, -10); ctx.lineTo(W * 1.1, -135); ctx.lineTo(W * 1.1, 135); ctx.lineTo(22, 10); ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        }
+
+        // Draw & update objects
+        items.forEach(it => {
+          if (it.boxed) return;
+          const rad = it.baseR * it.scale;
+
+          if (it === grabbed) {
+            it.x += (pointer.x - it.x) * 0.35;
+            it.y += (pointer.y - it.y) * 0.35;
+            it.vx = 0; it.vy = 0;
+          } else {
+            it.vy += 0.35; // Gravity
+            it.x += it.vx; it.y += it.vy;
+            if (it.y + rad > H - 24) { it.y = H - 24 - rad; it.vy *= -0.45; }
+            if (it.x - rad < 90) { it.x = 90 + rad; it.vx = Math.abs(it.vx); }
+            if (it.x + rad > W - 12) { it.x = W - 12 - rad; it.vx = -Math.abs(it.vx); }
+            if (it.name === 'Scary Mouse!' && it.scale > 0.35) {
+              if (Math.abs(it.vx) < 0.8) it.vx = 1.6;
+            } else {
+              it.vx *= 0.96;
+            }
+          }
+
+          // Check if inside shrink cone!
+          if (mode === 'beam' && pointer.down) {
+            const dx = it.x - fx, dy = it.y - fy;
+            const objAng = Math.atan2(dy, dx);
+            let diff = Math.abs(objAng - ang);
+            if (diff > Math.PI) diff = Math.PI * 2 - diff;
+            if (diff < 0.24 && it.scale > 0.22) {
+              it.scale = Math.max(0.22, it.scale - 0.012);
+              if (frame % 4 === 0) {
+                beamSound(it.scale);
+                sparks.push({ x: it.x + (Math.random() - 0.5) * rad, y: it.y + (Math.random() - 0.5) * rad, r: 4, life: 1 });
+              }
+            }
+          }
+
+          // Draw object bubble + sprite
+          ctx.save();
+          ctx.fillStyle = it.scale <= 0.42 ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.75)';
+          ctx.strokeStyle = it.scale <= 0.42 ? '#0284c7' : '#94a3b8';
+          ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.arc(it.x, it.y, rad, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+          ctx.font = `${Math.max(16, Math.floor(rad * 1.25))}px sans-serif`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.fillText(it.emoji, it.x, it.y + 2);
+
+          // Scale label
+          ctx.font = 'bold 10px sans-serif';
+          ctx.fillStyle = it.scale <= 0.42 ? '#0369a1' : '#334155';
+          ctx.fillText(`${Math.round(it.scale * 100)}%`, it.x, it.y - rad - 8);
+          ctx.restore();
+        });
+
+        // Draw Small Light Torch
+        ctx.save();
+        ctx.translate(fx, fy); ctx.rotate(ang);
+        ctx.fillStyle = '#0284c7'; ctx.strokeStyle = '#082f49'; ctx.lineWidth = 2.5;
+        ctx.fillRect(-26, -12, 38, 24); ctx.strokeRect(-26, -12, 38, 24);
+        ctx.fillStyle = '#38bdf8';
+        ctx.beginPath(); ctx.moveTo(12, -14); ctx.lineTo(28, -20); ctx.lineTo(28, 20); ctx.lineTo(12, 14); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(-6, 0, 4.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        // Sparkles
+        for (let i = sparks.length - 1; i >= 0; i--) {
+          const s = sparks[i]; s.y -= 1.2; s.life -= 0.04;
+          if (s.life <= 0) { sparks.splice(i, 1); continue; }
+          ctx.fillStyle = `rgba(14,165,233,${s.life})`;
+          ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2); ctx.fill();
+        }
+
+        requestAnimationFrame(loop);
+      }
+
+      window.onload = function () { loop(); };
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dress-Up Camera — Kisekae Fashion Studio</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; font-family: 'Segoe UI', system-ui, sans-serif;
+      background: linear-gradient(135deg, #f5f3ff 0%, #fce7f3 100%);
+      color: #4c1d95; display: flex; flex-direction: column;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 16px; background: #5b21b6; color: #fff; font-size: 13px; font-weight: 700; flex-wrap: wrap;
+    }
+    .back-link { text-decoration: none; color: #4c1d95; background: #ddd6fe; padding: 5px 12px; border-radius: 99px; font-size: 12px; }
+    .layout {
+      max-width: 820px; width: 100%; margin: 0 auto; padding: 14px;
+      display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 14px; align-items: start;
+    }
+    @media (max-width: 680px) { .layout { grid-template-columns: 1fr; } }
+
+    .card { background: #fff; border: 2px solid #ddd6fe; border-radius: 20px; padding: 14px; position: relative; overflow: hidden; }
+    .studio-wrap { position: relative; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+    canvas#studio { border-radius: 16px; border: 2px solid #c4b5fd; max-width: 100%; display: block; }
+    .flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity 0.35s; }
+
+    .group-lbl { font-size: 11px; font-weight: 800; text-transform: uppercase; color: #7c3aed; margin: 8px 0 5px; }
+    .opts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill {
+      border: 1.5px solid #ddd6fe; background: #f5f3ff; color: #4c1d95;
+      border-radius: 99px; padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .pill.on { background: #7c3aed; color: #fff; border-color: #6d28d9; }
+    .btn { border: 0; border-radius: 12px; padding: 10px 16px; font-weight: 800; font-size: 13px; cursor: pointer; }
+    .btn-snap { background: linear-gradient(135deg, #ec4899, #8b5cf6); color: #fff; width: 100%; margin-top: 10px; }
+    .album { display: flex; gap: 8px; overflow-x: auto; padding-top: 8px; width: 100%; }
+    .polaroid { background: #fff; border: 1.5px solid #ddd6fe; border-radius: 10px; padding: 4px; text-align: center; shrink: 0; cursor: pointer; }
+    .polaroid img { width: 64px; height: 74px; object-fit: cover; border-radius: 6px; display: block; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <a id="backLink" class="back-link" href="doraemon_4d_pocket.html">← 4D Pocket</a>
+      <span>📸 Dress-Up Camera (Kisekae Camera)</span>
+    </div>
+    <span style="color:#fbcfe8;">Design Outfit → Flash Snap → Save PNG!</span>
+  </div>
+
+  <div class="layout">
+    <div class="card studio-wrap">
+      <div id="flash" class="flash"></div>
+      <canvas id="studio" width="320" height="330"></canvas>
+      <div style="font-size:12px;font-weight:700;color:#6d28d9;">Polaroid Album (Click any photo to download PNG):</div>
+      <div id="album" class="album"></div>
+    </div>
+
+    <div class="card">
+      <div class="group-lbl">1. Headgear</div>
+      <div id="hatOpts" class="opts"></div>
+
+      <div class="group-lbl">2. Outfit Style</div>
+      <div id="outfitOpts" class="opts"></div>
+
+      <div class="group-lbl">3. Outfit Color</div>
+      <div id="colorOpts" class="opts"></div>
+
+      <div class="group-lbl">4. Backdrop Scene</div>
+      <div id="bgOpts" class="opts"></div>
+
+      <button id="snapBtn" class="btn btn-snap">📸 FLASH! Apply Outfit & Save Photo</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      if (window.self !== window.top) document.getElementById('backLink').style.display = 'none';
+
+      const canvas = document.getElementById('studio');
+      const ctx = canvas.getContext('2d');
+      const flash = document.getElementById('flash');
+      const album = document.getElementById('album');
+
+      const state = { hat: 'copter', outfit: 'hoodie', color: '#0096D6', bg: 'sakura' };
+      const HATS = [['none','None'],['copter','🚁 Take-copter'],['crown','👑 Crown'],['wizard','🧙 Wizard'],['ears','🐱 Cat Ears']];
+      const OUTFITS = [['hoodie','🧥 Cozy Hoodie'],['kimono','👘 Festival Kimono'],['space','🚀 Space Suit'],['royal','👗 Royal Cape']];
+      const COLORS = [['#0096D6','Dora Blue'],['#ec4899','Sakura Pink'],['#8b5cf6','Magic Violet'],['#f59e0b','Sunny Gold'],['#10b981','Mint']];
+      const BGS = [['sakura','🌸 Sakura'],['space','🌌 Galaxy'],['beach','🏝️ Beach'],['stage','✨ Spotlight']];
+
+      function makePills(elId, list, key) {
+        const el = document.getElementById(elId);
+        list.forEach(([val, lbl]) => {
+          const b = document.createElement('button');
+          b.className = 'pill' + (state[key] === val ? ' on' : '');
+          b.textContent = lbl;
+          b.addEventListener('click', () => {
+            state[key] = val;
+            el.querySelectorAll('.pill').forEach(p => p.classList.remove('on'));
+            b.classList.add('on');
+            renderPortrait();
+          });
+          el.appendChild(b);
+        });
+      }
+      makePills('hatOpts', HATS, 'hat');
+      makePills('outfitOpts', OUTFITS, 'outfit');
+      makePills('colorOpts', COLORS, 'color');
+      makePills('bgOpts', BGS, 'bg');
+
+      function shutterSound() {
+        const ac = new (window.AudioContext || window.webkitAudioContext)();
+        const buf = ac.createBuffer(1, ac.sampleRate * 0.08, ac.sampleRate);
+        const d = buf.getChannelData(0);
+        for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.exp(-i / 600);
+        const s = ac.createBufferSource(); s.buffer = buf; s.connect(ac.destination); s.start();
+      }
+
+      function renderPortrait() {
+        const w = canvas.width, h = canvas.height;
+        // Backdrop
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        if (state.bg === 'sakura') { g.addColorStop(0, '#fbcfe8'); g.addColorStop(1, '#e0f2fe'); }
+        else if (state.bg === 'space') { g.addColorStop(0, '#0f172a'); g.addColorStop(1, '#312e81'); }
+        else if (state.bg === 'beach') { g.addColorStop(0, '#38bdf8'); g.addColorStop(1, '#fef08a'); }
+        else { g.addColorStop(0, '#4c1d95'); g.addColorStop(1, '#ec4899'); }
+        ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+
+        // Decorative sparkles
+        ctx.fillStyle = 'rgba(255,255,255,0.5)';
+        for (let i = 0; i < 16; i++) {
+          ctx.beginPath(); ctx.arc((i * 73) % w, (i * 47) % (h - 60), 2 + (i % 3), 0, Math.PI * 2); ctx.fill();
+        }
+
+        const cx = w / 2, cy = 175;
+        // Outfit body
+        ctx.fillStyle = state.color; ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 3;
+        if (state.outfit === 'royal') {
+          ctx.beginPath(); ctx.moveTo(cx - 46, cy + 16); ctx.lineTo(cx - 72, cy + 122); ctx.lineTo(cx + 72, cy + 122); ctx.lineTo(cx + 46, cy + 16); ctx.closePath();
+          ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#fde047'; ctx.fillRect(cx - 10, cy + 20, 20, 100);
+        } else if (state.outfit === 'kimono') {
+          ctx.beginPath(); ctx.roundRect(cx - 52, cy + 18, 104, 105, 22); ctx.fill(); ctx.stroke();
+          ctx.strokeStyle = '#fff'; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.moveTo(cx - 26, cy + 18); ctx.lineTo(cx + 12, cy + 72); ctx.moveTo(cx + 26, cy + 18); ctx.lineTo(cx - 10, cy + 62); ctx.stroke();
+          ctx.fillStyle = '#fde047'; ctx.fillRect(cx - 52, cy + 70, 104, 18);
+        } else if (state.outfit === 'space') {
+          ctx.fillStyle = '#f8fafc';
+          ctx.beginPath(); ctx.roundRect(cx - 56, cy + 16, 112, 106, 26); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = state.color; ctx.fillRect(cx - 24, cy + 44, 48, 28);
+          ctx.fillStyle = '#ef4444'; ctx.beginPath(); ctx.arc(cx - 10, cy + 58, 5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#22c55e'; ctx.beginPath(); ctx.arc(cx + 10, cy + 58, 5, 0, Math.PI * 2); ctx.fill();
+        } else {
+          ctx.beginPath(); ctx.roundRect(cx - 50, cy + 18, 100, 102, 26); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = 'rgba(255,255,255,0.28)';
+          ctx.beginPath(); ctx.roundRect(cx - 26, cy + 74, 52, 28, 10); ctx.fill();
+        }
+
+        // Character Head (Cute Anime Style)
+        ctx.fillStyle = '#fde68a'; ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 3;
+        ctx.beginPath(); ctx.arc(cx, cy - 22, 46, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        // Hair bangs
+        ctx.fillStyle = '#334155';
+        ctx.beginPath(); ctx.arc(cx, cy - 30, 47, Math.PI, Math.PI * 2); ctx.fill();
+        // Eyes & blush
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath(); ctx.arc(cx - 16, cy - 20, 5, 0, Math.PI * 2); ctx.arc(cx + 16, cy - 20, 5, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.beginPath(); ctx.arc(cx - 14, cy - 22, 1.8, 0, Math.PI * 2); ctx.arc(cx + 18, cy - 22, 1.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = 'rgba(244,114,182,0.5)';
+        ctx.beginPath(); ctx.ellipse(cx - 24, cy - 10, 7, 4, 0, 0, Math.PI * 2); ctx.ellipse(cx + 24, cy - 10, 7, 4, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2.5;
+        ctx.beginPath(); ctx.arc(cx, cy - 12, 10, 0.2, Math.PI - 0.2); ctx.stroke();
+
+        // Headgear
+        if (state.hat === 'copter') {
+          ctx.fillStyle = '#fde047'; ctx.strokeStyle = '#78350f'; ctx.lineWidth = 2;
+          ctx.beginPath(); ctx.ellipse(cx, cy - 72, 14, 6, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillRect(cx - 2, cy - 92, 4, 18);
+          ctx.fillRect(cx - 34, cy - 95, 68, 6); ctx.strokeRect(cx - 34, cy - 95, 68, 6);
+        } else if (state.hat === 'crown') {
+          ctx.fillStyle = '#fbbf24'; ctx.strokeStyle = '#92400e'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(cx - 26, cy - 66); ctx.lineTo(cx - 22, cy - 96); ctx.lineTo(cx - 8, cy - 78); ctx.lineTo(cx, cy - 102); ctx.lineTo(cx + 8, cy - 78); ctx.lineTo(cx + 22, cy - 96); ctx.lineTo(cx + 26, cy - 66); ctx.closePath();
+          ctx.fill(); ctx.stroke();
+        } else if (state.hat === 'wizard') {
+          ctx.fillStyle = '#4c1d95'; ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.ellipse(cx, cy - 66, 48, 10, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx - 28, cy - 66); ctx.lineTo(cx + 6, cy - 122); ctx.lineTo(cx + 28, cy - 66); ctx.closePath(); ctx.fill(); ctx.stroke();
+        } else if (state.hat === 'ears') {
+          ctx.fillStyle = '#0096D6'; ctx.strokeStyle = '#1e293b'; ctx.lineWidth = 2.5;
+          ctx.beginPath(); ctx.moveTo(cx - 34, cy - 58); ctx.lineTo(cx - 42, cy - 92); ctx.lineTo(cx - 14, cy - 70); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(cx + 34, cy - 58); ctx.lineTo(cx + 42, cy - 92); ctx.lineTo(cx + 14, cy - 70); ctx.closePath(); ctx.fill(); ctx.stroke();
+        }
+      }
+
+      document.getElementById('snapBtn').addEventListener('click', () => {
+        shutterSound();
+        flash.style.opacity = '0.96';
+        setTimeout(() => flash.style.opacity = '0', 140);
+        renderPortrait();
+        const url = canvas.toDataURL('image/png');
+        const card = document.createElement('div');
+        card.className = 'polaroid';
+        card.title = 'Click to download PNG!';
+        card.innerHTML = `<img src="${url}" alt="Outfit Snapshot" /><div style="font-size:10px;font-weight:800;margin-top:2px;">⬇️ Save</div>`;
+        card.addEventListener('click', () => {
+          const a = document.createElement('a'); a.href = url; a.download = 'kisekae_outfit.png'; a.click();
+        });
+        album.prepend(card);
+      });
+
+      renderPortrait();
+    })();
+  </script>
+</body>
+</html>

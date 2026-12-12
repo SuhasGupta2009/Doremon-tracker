@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Big Light — Giant Growth Beam</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; height: 100vh; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #7c2d12; color: #fff; display: flex; flex-direction: column;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 14px; background: rgba(124,45,18,0.92); font-size: 13px; font-weight: 700; flex-wrap: wrap;
+    }
+    .back-link { text-decoration: none; color: #7c2d12; background: #fde047; padding: 5px 12px; border-radius: 99px; font-size: 12px; }
+    .controls {
+      display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+      padding: 10px; background: rgba(67,20,7,0.92);
+    }
+    .btn {
+      border: 0; border-radius: 10px; padding: 8px 14px; font-weight: 800; font-size: 13px; cursor: pointer;
+    }
+    .btn-fire { background: linear-gradient(135deg, #f97316, #eab308); color: #431407; }
+    .btn-soft { background: rgba(255,255,255,0.16); color: #fff; }
+    select { border: 1.5px solid #fdba74; border-radius: 10px; padding: 8px 10px; font-weight: 700; font-size: 13px; }
+    .stage { position: relative; flex: 1; width: 100%; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .hud-box {
+      position: absolute; top: 12px; right: 14px; background: rgba(255,255,255,0.92); color: #7c2d12;
+      padding: 10px 14px; border-radius: 16px; border: 2px solid #fb923c; font-size: 12px; font-weight: 800;
+      box-shadow: 0 8px 20px rgba(0,0,0,0.18); min-width: 155px;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <a id="backLink" class="back-link" href="doraemon_4d_pocket.html">← 4D Pocket</a>
+      <span>🔦 Big Light Enlarger</span>
+    </div>
+    <span id="tierTxt" style="color:#fde047;">Scale Tier: Pocket Miniature</span>
+  </div>
+
+  <div class="stage">
+    <canvas id="canvas"></canvas>
+    <div class="hud-box">
+      <div>📏 Height: <span id="heightTxt">4 cm</span></div>
+      <div>⚖️ Weight: <span id="weightTxt">50 g</span></div>
+      <div style="margin-top:4px;color:#ea580c;" id="compareTxt">Size of a Cookie</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <select id="itemSel">
+      <option value="doracake">🥞 Mini Doracake</option>
+      <option value="diamond">💎 Tiny Crystal</option>
+      <option value="robot">🤖 Pocket Bot</option>
+      <option value="strawberry">🍓 Sweet Berry</option>
+    </select>
+    <button id="holdBtn" class="btn btn-fire">⚡ Hold to Shine Big Light!</button>
+    <button id="resetBtn" class="btn btn-soft">↺ Return to Normal Size</button>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      if (window.self !== window.top) document.getElementById('backLink').style.display = 'none';
+
+      const canvas = document.getElementById('canvas');
+      const ctx = canvas.getContext('2d');
+      const holdBtn = document.getElementById('holdBtn');
+      const itemSel = document.getElementById('itemSel');
+      const heightTxt = document.getElementById('heightTxt');
+      const weightTxt = document.getElementById('weightTxt');
+      const compareTxt = document.getElementById('compareTxt');
+      const tierTxt = document.getElementById('tierTxt');
+
+      let W = 800, H = 420;
+      function resize() {
+        const r = canvas.parentElement.getBoundingClientRect();
+        W = canvas.width = Math.max(300, r.width);
+        H = canvas.height = Math.max(240, r.height);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      let audioCtx = null;
+      function playGrowHum(lvl) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(110 + lvl * 180, audioCtx.currentTime);
+        g.gain.setValueAtTime(0.025, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.09);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.1);
+      }
+
+      let firing = false;
+      let growth = 0;
+      let frame = 0;
+      let particles = [];
+      const EMOJIS = { doracake: '🥞', diamond: '💎', robot: '🤖', strawberry: '🍓' };
+
+      function startFire() { firing = true; }
+      function stopFire() { firing = false; }
+
+      holdBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); startFire(); });
+      canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); startFire(); });
+      window.addEventListener('pointerup', stopFire);
+      document.getElementById('resetBtn').addEventListener('click', () => { growth = 0; });
+
+      function updateReadout() {
+        const cm = Math.round(4 * Math.pow(1.095, growth));
+        if (cm < 100) heightTxt.textContent = cm + ' cm';
+        else heightTxt.textContent = (cm / 100).toFixed(1) + ' m';
+
+        const grams = Math.round(50 * Math.pow(1.14, growth));
+        if (grams < 1000) weightTxt.textContent = grams + ' g';
+        else if (grams < 1000000) weightTxt.textContent = (grams / 1000).toFixed(1) + ' kg';
+        else weightTxt.textContent = (grams / 1000000).toFixed(1) + ' Tons!';
+
+        if (growth < 20) { compareTxt.textContent = 'Size of a Cookie'; tierTxt.textContent = 'Tier 1: Tabletop Snack'; }
+        else if (growth < 45) { compareTxt.textContent = 'Bigger than Nobita!'; tierTxt.textContent = 'Tier 2: Room-Filler'; }
+        else if (growth < 75) { compareTxt.textContent = 'Tall as a House!'; tierTxt.textContent = 'Tier 3: Neighborhood Giant'; }
+        else { compareTxt.textContent = 'Rivals Tokyo Tower! 🗼'; tierTxt.textContent = 'Tier 4: COLOSSAL MEGA-SCALE!'; }
+      }
+
+      function loop() {
+        frame++;
+        if (firing && growth < 100) {
+          growth = Math.min(100, growth + 0.65);
+          if (frame % 4 === 0) playGrowHum(growth / 100);
+          particles.push({
+            x: W * 0.62 + (Math.random() - 0.5) * 140,
+            y: H * 0.56 + (Math.random() - 0.5) * 120,
+            vy: -1.5 - Math.random() * 2,
+            r: 3 + Math.random() * 4, life: 1
+          });
+        }
+        updateReadout();
+
+        ctx.clearRect(0, 0, W, H);
+        const shake = firing && growth > 65 ? (Math.random() - 0.5) * 5 : 0;
+        ctx.save();
+        ctx.translate(shake, shake);
+
+        // Bright Crisp Studio Background (Transitions from Cozy Room to Sunny Tokyo Sky!)
+        const floorY = H * 0.78;
+        const bg = ctx.createLinearGradient(0, 0, 0, H);
+        if (growth < 45) {
+          bg.addColorStop(0, '#fff7ed');
+          bg.addColorStop(0.77, '#ffedd5');
+          bg.addColorStop(0.78, '#fdba74');
+          bg.addColorStop(1, '#fb923c');
+        } else {
+          bg.addColorStop(0, '#0284c7');
+          bg.addColorStop(0.62, '#7dd3fc');
+          bg.addColorStop(0.77, '#fef08a');
+          bg.addColorStop(0.78, '#86efac');
+          bg.addColorStop(1, '#22c55e');
+        }
+        ctx.fillStyle = bg;
+        ctx.fillRect(-10, -10, W + 20, H + 20);
+
+        // Reference silhouettes rendered at full crisp brightness so scale FEELS real!
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'center';
+        if (growth < 45) {
+          ctx.font = '36px sans-serif';
+          ctx.fillText('🍵', W * 0.34, floorY - 12);
+          ctx.fillStyle = 'rgba(255,255,255,0.88)';
+          ctx.beginPath(); ctx.roundRect(W * 0.34 - 48, floorY + 3, 96, 18, 9); ctx.fill();
+          ctx.fillStyle = '#7c2d12';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.fillText('Teacup (10cm)', W * 0.34, floorY + 15);
+        } else {
+          const houseScale = Math.max(0.4, 1.2 - (growth - 45) * 0.014);
+          ctx.font = `${Math.round(54 * houseScale)}px sans-serif`;
+          ctx.fillText('🏠', W * 0.28, floorY - 16 * houseScale);
+          ctx.fillStyle = 'rgba(255,255,255,0.9)';
+          ctx.beginPath(); ctx.roundRect(W * 0.28 - 52, floorY + 3, 104, 18, 9); ctx.fill();
+          ctx.fillStyle = '#0f172a';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.fillText("Nobita's House", W * 0.28, floorY + 15);
+        }
+        ctx.restore();
+
+        // Big Light Flashlight
+        const fx = 62, fy = H * 0.52;
+        if (firing) {
+          const grad = ctx.createLinearGradient(fx + 20, fy, W * 0.85, fy);
+          grad.addColorStop(0, 'rgba(251,146,60,0.85)');
+          grad.addColorStop(0.5, 'rgba(253,224,71,0.45)');
+          grad.addColorStop(1, 'rgba(253,224,71,0)');
+          ctx.fillStyle = grad;
+          ctx.beginPath(); ctx.moveTo(fx + 22, fy - 12); ctx.lineTo(W * 0.92, fy - 140); ctx.lineTo(W * 0.92, fy + 140); ctx.lineTo(fx + 22, fy + 12); ctx.closePath();
+          ctx.fill();
+        }
+        ctx.fillStyle = '#ea580c'; ctx.strokeStyle = '#431407'; ctx.lineWidth = 2.5;
+        ctx.fillRect(fx - 26, fy - 13, 38, 26); ctx.strokeRect(fx - 26, fy - 13, 38, 26);
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath(); ctx.moveTo(fx + 12, fy - 15); ctx.lineTo(fx + 28, fy - 22); ctx.lineTo(fx + 28, fy + 22); ctx.lineTo(fx + 12, fy + 15); ctx.closePath();
+        ctx.fill(); ctx.stroke();
+
+        // Growing Object
+        const objSize = 36 + growth * 2.15;
+        const ox = W * 0.62;
+        const oy = floorY - objSize * 0.44;
+        ctx.save();
+        ctx.fillStyle = 'rgba(0,0,0,0.24)';
+        ctx.beginPath(); ctx.ellipse(ox, floorY + 2, objSize * 0.42, Math.max(6, objSize * 0.1), 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+
+        ctx.save();
+        const glowR = objSize * 0.68;
+        const hi = ctx.createRadialGradient(ox, oy, 4, ox, oy, glowR);
+        hi.addColorStop(0, firing ? 'rgba(254, 240, 138, 0.72)' : 'rgba(255, 255, 255, 0.35)');
+        hi.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.fillStyle = hi;
+        ctx.beginPath(); ctx.arc(ox, oy, glowR, 0, Math.PI * 2); ctx.fill();
+
+        if (firing) {
+          ctx.strokeStyle = '#fde047'; ctx.lineWidth = 4;
+          ctx.shadowColor = '#f59e0b'; ctx.shadowBlur = 16;
+          ctx.beginPath(); ctx.arc(ox, oy, objSize * 0.56 + Math.sin(frame * 0.3) * 5, 0, Math.PI * 2); ctx.stroke();
+        }
+
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = 'rgba(0,0,0,0.18)';
+        ctx.shadowBlur = 8;
+        ctx.font = `${Math.round(objSize)}px sans-serif`;
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(EMOJIS[itemSel.value], ox, oy);
+        ctx.restore();
+
+        for (let i = particles.length - 1; i >= 0; i--) {
+          const p = particles[i]; p.y += p.vy; p.life -= 0.035;
+          if (p.life <= 0) { particles.splice(i, 1); continue; }
+          ctx.fillStyle = `rgba(253,224,71,${p.life})`;
+          ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill();
+        }
+
+        ctx.restore();
+        requestAnimationFrame(loop);
+      }
+
+      window.onload = function () { loop(); };
+    })();
+  </script>
+</body>
+</html>

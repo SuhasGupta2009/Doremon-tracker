@@ -1,0 +1,254 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Time Cloth — Red/Blue Furoshiki Workbench</title>
+  <style>
+    * { box-sizing: border-box; user-select: none; -webkit-user-select: none; }
+    body {
+      margin: 0; height: 100vh; overflow: hidden; font-family: 'Segoe UI', system-ui, sans-serif;
+      background: #1e293b; color: #fff; display: flex; flex-direction: column;
+    }
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 14px; background: rgba(15,23,42,0.92); font-size: 13px; font-weight: 700; flex-wrap: wrap;
+    }
+    .back-link { text-decoration: none; color: #fff; background: #ef4444; padding: 5px 12px; border-radius: 99px; font-size: 12px; }
+    .stage { position: relative; flex: 1; width: 100%; overflow: hidden; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+    .controls {
+      padding: 10px 14px; background: rgba(15,23,42,0.95);
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: center;
+    }
+    select { border-radius: 10px; padding: 8px 10px; font-weight: 700; font-size: 13px; border: 2px solid #94a3b8; }
+    .btn { border: 0; border-radius: 10px; padding: 8px 16px; font-weight: 800; font-size: 13px; cursor: pointer; color: #fff; }
+    .btn-red { background: linear-gradient(135deg, #ef4444, #b91c1c); box-shadow: 0 0 12px rgba(239,68,68,0.5); }
+    .btn-blue { background: linear-gradient(135deg, #0ea5e9, #1d4ed8); box-shadow: 0 0 12px rgba(14,165,233,0.5); }
+    .timeline {
+      position: absolute; bottom: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(15,23,42,0.82); padding: 8px 16px; border-radius: 16px;
+      text-align: center; min-width: 260px; border: 1px solid rgba(255,255,255,0.2);
+    }
+    .bar { width: 100%; height: 8px; background: rgba(255,255,255,0.2); border-radius: 99px; overflow: hidden; margin-top: 5px; }
+    .fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #fde047, #ef4444); width: 50%; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div style="display:flex;align-items:center;gap:10px;">
+      <a id="backLink" class="back-link" href="doraemon_4d_pocket.html">← 4D Pocket</a>
+      <span>⏰ Time Cloth (Time Furoshiki)</span>
+    </div>
+    <span id="sideBadge" style="color:#7dd3fc;">🔵 BLUE SIDE UP — Rewinds & Restores</span>
+  </div>
+
+  <div class="stage">
+    <canvas id="bench"></canvas>
+    <div class="timeline">
+      <div id="stageLbl" style="font-size:13px;font-weight:800;">Rub the Time Cloth over the object!</div>
+      <div class="bar"><div id="timeFill" class="fill"></div></div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <select id="objSel">
+      <option value="watch">⌚ Broken Antique Watch</option>
+      <option value="seed">🌻 Magic Sunflower</option>
+      <option value="dino">🦕 Ancient Fossil Egg</option>
+      <option value="cake">🥞 Half-Eaten Doracake</option>
+    </select>
+    <button id="flipBtn" class="btn btn-blue">🔄 Flip Cloth (Currently: Blue Rewind)</button>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+      if (window.self !== window.top) document.getElementById('backLink').style.display = 'none';
+
+      const canvas = document.getElementById('bench');
+      const ctx = canvas.getContext('2d');
+      const flipBtn = document.getElementById('flipBtn');
+      const sideBadge = document.getElementById('sideBadge');
+      const objSel = document.getElementById('objSel');
+      const stageLbl = document.getElementById('stageLbl');
+      const timeFill = document.getElementById('timeFill');
+
+      let W = 800, H = 400;
+      function resize() {
+        const r = canvas.parentElement.getBoundingClientRect();
+        W = canvas.width = Math.max(300, r.width);
+        H = canvas.height = Math.max(240, r.height);
+      }
+      window.addEventListener('resize', resize);
+      resize();
+
+      const OBJECTS = {
+        watch: { start: 82, stages: ['✨ Factory-New Gleaming Watch', '⌚ Crisp Working Watch', '🕰️ Slightly Scratched Watch', '⚙️ Tarnished Vintage Watch', '💥 Shattered Rusty Scrap'] },
+        seed:  { start: 10, stages: ['🌱 Tiny Buried Seed', '🌿 Fresh Green Sprout', '🌷 Sunlit Budding Stem', '🌻 Giant Golden Sunflower!', '🍂 Autumn Seed Head'] },
+        dino:  { start: 90, stages: ['🥚 Warm Unhatched Dino Egg', '🐣 Cracking Shell!', '🦎 Adorable Baby Dino', '🦕 Mighty Gentle Brontosaurus', '🦴 Ancient Museum Fossil'] },
+        cake:  { start: 75, stages: ['🥣 Warm Fresh Batter', '🥞 Steaming Brand-New Doracake!', '😋 One Bite Taken', '🍽️ Half-Eaten Doracake', '💨 Just Crumbs Left!'] }
+      };
+
+      let side = 'blue'; // 'blue' = rewind (age down), 'red' = forward (age up)
+      let age = 82; // 0 (brand new/young) to 100 (old/broken)
+      let cloth = { x: W * 0.25, y: H * 0.45, dragging: false };
+      let gears = [];
+      let frame = 0;
+      let audioCtx = null;
+
+      function tickSound(isForward) {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(isForward ? 660 : 440, audioCtx.currentTime);
+        g.gain.setValueAtTime(0.035, audioCtx.currentTime);
+        g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.05);
+        osc.connect(g); g.connect(audioCtx.destination);
+        osc.start(); osc.stop(audioCtx.currentTime + 0.06);
+      }
+
+      flipBtn.addEventListener('click', () => {
+        side = side === 'blue' ? 'red' : 'blue';
+        if (side === 'blue') {
+          flipBtn.className = 'btn btn-blue';
+          flipBtn.textContent = '🔄 Flip Cloth (Currently: Blue Rewind)';
+          sideBadge.style.color = '#7dd3fc';
+          sideBadge.textContent = '🔵 BLUE SIDE UP — Rewinds & Restores';
+        } else {
+          flipBtn.className = 'btn btn-red';
+          flipBtn.textContent = '🔄 Flip Cloth (Currently: Red Fast-Forward)';
+          sideBadge.style.color = '#fca5a5';
+          sideBadge.textContent = '🔴 RED SIDE UP — Ages & Fast-Forwards';
+        }
+      });
+
+      objSel.addEventListener('change', () => { age = OBJECTS[objSel.value].start; });
+
+      function setPos(e) {
+        const r = canvas.getBoundingClientRect();
+        cloth.x = (e.clientX - r.left) * (W / r.width);
+        cloth.y = (e.clientY - r.top) * (H / r.height);
+      }
+      canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); cloth.dragging = true; setPos(e); });
+      canvas.addEventListener('pointermove', (e) => { if (cloth.dragging) setPos(e); });
+      window.addEventListener('pointerup', () => { cloth.dragging = false; });
+
+      function drawCloth(cx, cy) {
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.globalAlpha = 0.88;
+        const wave = Math.sin(frame * 0.12) * 5;
+        ctx.fillStyle = side === 'red' ? '#dc2626' : '#0284c7';
+        ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-64, -44 + wave);
+        ctx.quadraticCurveTo(0, -56 - wave, 64, -44 + wave);
+        ctx.lineTo(58, 44 - wave);
+        ctx.quadraticCurveTo(0, 56 + wave, -58, 44 - wave);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+
+        // Iconic Clock Face motifs printed on Time Cloth!
+        [[-28, -14], [26, -12], [0, 18]].forEach(([ox, oy], idx) => {
+          ctx.fillStyle = '#fff'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 1.5;
+          ctx.beginPath(); ctx.arc(ox, oy, 12, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          const dir = side === 'red' ? 1 : -1;
+          const handA = frame * 0.08 * dir + idx;
+          ctx.beginPath(); ctx.moveTo(ox, oy); ctx.lineTo(ox + Math.cos(handA) * 8, oy + Math.sin(handA) * 8); ctx.stroke();
+        });
+        ctx.restore();
+      }
+
+      function loop() {
+        frame++;
+        // Brighter illuminated studio workbench so objects pop vividly
+        const bg = ctx.createRadialGradient(W * 0.5, H * 0.44, 24, W * 0.5, H * 0.5, W * 0.72);
+        bg.addColorStop(0, '#475569'); bg.addColorStop(0.55, '#1e293b'); bg.addColorStop(1, '#0f172a');
+        ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+        // Luminous Showcase Pedestal at center
+        const ox = W * 0.5, oy = H * 0.45;
+        const spot = ctx.createRadialGradient(ox, oy, 10, ox, oy, 115);
+        spot.addColorStop(0, 'rgba(255, 255, 255, 0.32)');
+        spot.addColorStop(0.6, 'rgba(186, 230, 253, 0.12)');
+        spot.addColorStop(1, 'rgba(15, 23, 42, 0)');
+        ctx.fillStyle = spot;
+        ctx.beginPath(); ctx.arc(ox, oy, 115, 0, Math.PI * 2); ctx.fill();
+
+        ctx.fillStyle = 'rgba(226, 232, 240, 0.22)';
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(ox, oy + 54, 108, 26, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+        // Check overlap between Time Cloth and Object
+        const touching = Math.hypot(cloth.x - ox, cloth.y - oy) < 92;
+        if (touching) {
+          const delta = side === 'red' ? 0.55 : -0.55;
+          const prev = age;
+          age = Math.max(0, Math.min(100, age + delta));
+          if (age !== prev && frame % 6 === 0) {
+            tickSound(side === 'red');
+            gears.push({
+              x: ox + (Math.random() - 0.5) * 90,
+              y: oy + (Math.random() - 0.5) * 70,
+              vy: -1.4, life: 1, sym: side === 'red' ? '⏩' : '⏪'
+            });
+          }
+        }
+
+        // Draw Object Stage
+        const obj = OBJECTS[objSel.value];
+        const idx = Math.min(4, Math.floor((age / 100) * 5));
+        const icons = {
+          watch: ['✨⌚', '⌚', '🕰️', '⚙️', '💥'],
+          seed:  ['🌱', '🌿', '🌷', '🌻', '🍂'],
+          dino:  ['🥚', '🐣', '🦎', '🦕', '🦴'],
+          cake:  ['🥣', '🥞', '😋🥞', '🍽️', '💨']
+        };
+
+        // Glow ring when transforming
+        if (touching) {
+          ctx.save();
+          ctx.strokeStyle = side === 'red' ? 'rgba(248,113,113,0.9)' : 'rgba(56,189,248,0.9)';
+          ctx.shadowColor = side === 'red' ? '#ef4444' : '#38bdf8';
+          ctx.shadowBlur = 18;
+          ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.arc(ox, oy, 72 + Math.sin(frame * 0.25) * 8, 0, Math.PI * 2); ctx.stroke();
+          ctx.restore();
+        }
+
+        // Draw Object Stage at 100% full brightness (reset opaque fillStyle!)
+        ctx.save();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffffff';
+        ctx.shadowColor = 'rgba(255,255,255,0.45)';
+        ctx.shadowBlur = 16;
+        ctx.font = '78px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(icons[objSel.value][idx], ox, oy);
+        ctx.restore();
+
+        // Draw Draggable Time Cloth
+        drawCloth(cloth.x, cloth.y);
+
+        // Floating chrono symbols
+        for (let i = gears.length - 1; i >= 0; i--) {
+          const g = gears[i]; g.y += g.vy; g.life -= 0.03;
+          if (g.life <= 0) { gears.splice(i, 1); continue; }
+          ctx.save();
+          ctx.globalAlpha = g.life; ctx.fillStyle = '#ffffff'; ctx.font = '20px sans-serif';
+          ctx.fillText(g.sym, g.x, g.y);
+          ctx.restore();
+        }
+
+        stageLbl.textContent = `${obj.stages[idx]} (${Math.round(age)}% Time)`;
+        timeFill.style.width = age + '%';
+        requestAnimationFrame(loop);
+      }
+
+      window.onload = function () { loop(); };
+    })();
+  </script>
+</body>
+</html>
