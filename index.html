@@ -4,6 +4,18 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Doraemon's 4D Pocket Tracker</title>
+
+  <!-- PWA Installability & Mobile Home Screen Metadata -->
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" href="icon.png" />
+  <link rel="icon" type="image/svg+xml" href="icon.svg" />
+  <link id="apple-touch-icon-link" rel="apple-touch-icon" href="icon.png" />
+  <meta name="theme-color" content="#0096D6" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="4D Pocket" />
+
   <script src="https://cdn.tailwindcss.com"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -117,13 +129,8 @@
   <header class="bg-gradient-to-r from-[#0096D6]/95 to-[#007BB5]/95 backdrop-blur-md text-white shadow-md sticky top-0 z-30">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3.5 flex items-center justify-between gap-3 flex-wrap">
       <div class="flex items-center gap-3">
-        <div class="w-10 h-10 rounded-full bg-[#FFD54F] border-2 border-amber-700 flex items-center justify-center shadow-inner shrink-0">
-          <svg viewBox="0 0 36 36" class="w-7 h-7">
-            <circle cx="18" cy="18" r="14" fill="#FFD54F" stroke="#78350F" stroke-width="2.2"/>
-            <line x1="5" y1="15" x2="31" y2="15" stroke="#78350F" stroke-width="2.2"/>
-            <circle cx="18" cy="21" r="2.8" fill="#78350F"/>
-            <line x1="18" y1="23.8" x2="18" y2="30" stroke="#78350F" stroke-width="2.2"/>
-          </svg>
+        <div class="w-11 h-11 rounded-2xl bg-white p-1 flex items-center justify-center shadow-md border-2 border-sky-200 shrink-0 overflow-hidden">
+          <img src="icon.png" onerror="this.onerror=null;this.src='icon.svg';" alt="Doraemon Bell Icon" class="w-full h-full object-contain" />
         </div>
         <div>
           <h1 class="text-xl sm:text-2xl font-bold tracking-tight leading-tight">Doraemon's 4D Pocket Tracker</h1>
@@ -155,6 +162,14 @@
           title="Expand or collapse the Happy Friends Episode Scene">
           <span>🎬</span>
           <span id="toggle-scene-label" class="hidden md:inline">Full Scene</span>
+        </button>
+
+        <!-- Installable App (PWA) Button -->
+        <button id="install-app-btn" type="button"
+          class="bg-emerald-400 hover:bg-emerald-300 active:scale-95 text-emerald-950 border border-emerald-200 rounded-full px-3 py-1.5 text-xs sm:text-sm font-display font-bold transition-all flex items-center gap-1.5 shadow-sm"
+          title="Install Doraemon's 4D Pocket Tracker as an app on your phone or PC">
+          <span>📲</span>
+          <span id="install-app-label">Install App</span>
         </button>
 
         <div class="bg-white/20 backdrop-blur-sm border border-white/30 rounded-full px-3 py-1.5 flex items-center gap-1.5 shadow-sm text-xs sm:text-sm font-bold" title="Consecutive Active Days">
@@ -558,6 +573,23 @@
         <button id="reset-cancel-btn" type="button" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-5 py-2.5 rounded-xl text-sm">Cancel</button>
         <button id="reset-confirm-btn" type="button" class="bg-red-500 hover:bg-red-600 text-white font-semibold px-5 py-2.5 rounded-xl text-sm shadow-sm">Yes, Reset</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL 4: INSTALL APP GUIDE MODAL (Fallback for iOS Safari / Manual Install) -->
+  <div id="install-modal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm">
+    <div class="bg-white rounded-3xl shadow-2xl border-2 border-sky-200 max-w-sm w-full p-6 text-center">
+      <div class="text-4xl mb-2">📲</div>
+      <h3 class="font-display text-xl font-bold text-[#0096D6] mb-2">Install 4D Pocket App</h3>
+      <p id="install-modal-desc" class="text-sm text-slate-600 mb-4 leading-relaxed">
+        Add Doraemon's 4D Pocket Tracker to your Home Screen for full-screen mode and offline access!
+      </p>
+      <div class="bg-sky-50 border border-sky-200 rounded-2xl p-3.5 text-left text-xs text-slate-700 space-y-2 mb-5">
+        <p><strong>🤖 Android (Chrome):</strong> Tap the <strong>⋮ Menu</strong> (top-right) → tap <strong>"Install app"</strong> or <strong>"Add to Home screen"</strong>.</p>
+        <p><strong>🍎 iPhone / iPad (Safari):</strong> Tap the <strong>Share (⬆️)</strong> button → scroll down &amp; tap <strong>"Add to Home Screen"</strong>.</p>
+        <p><strong>💻 Desktop (Chrome/Edge):</strong> Click the <strong>Install icon (⊕)</strong> on the right side of the address bar.</p>
+      </div>
+      <button id="install-modal-close-btn" type="button" class="bg-[#0096D6] hover:bg-[#0077B3] text-white font-display font-semibold px-6 py-2.5 rounded-xl text-sm shadow-sm">Got it! 💙</button>
     </div>
   </div>
 
@@ -2017,6 +2049,105 @@
         renderGadgets();
         renderHistory();
         updateTimerUI();
+      }
+
+      // =========================================================================
+      // PWA INSTALLABILITY & SERVICE WORKER REGISTRATION
+      // =========================================================================
+      const installAppBtn = document.getElementById('install-app-btn');
+      const installAppLabel = document.getElementById('install-app-label');
+      const installModal = document.getElementById('install-modal');
+      const installModalCloseBtn = document.getElementById('install-modal-close-btn');
+      let deferredInstallPrompt = null;
+
+      // Hide install button if already running as an installed standalone app
+      const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
+      if (isStandalone && installAppBtn) {
+        installAppBtn.classList.add('hidden');
+      }
+
+      // Capture native install prompt on Android Chrome, Desktop Chrome & Edge
+      window.addEventListener('beforeinstallprompt', (e) => {
+        e.preventDefault();
+        deferredInstallPrompt = e;
+        if (installAppBtn) {
+          installAppBtn.classList.remove('hidden');
+          installAppLabel.textContent = 'Install App';
+        }
+      });
+
+      window.addEventListener('appinstalled', () => {
+        deferredInstallPrompt = null;
+        if (installAppBtn) installAppBtn.classList.add('hidden');
+        setDoraMood('happy', 'Woohoo!! I live on your Home Screen now! Tap my icon anytime! 📲💙', 3500);
+        launchConfetti();
+      });
+
+      if (installAppBtn) {
+        installAppBtn.addEventListener('click', async () => {
+          if (deferredInstallPrompt) {
+            try {
+              deferredInstallPrompt.prompt();
+              const choice = await deferredInstallPrompt.userChoice;
+              deferredInstallPrompt = null;
+              if (choice && choice.outcome === 'accepted') {
+                setDoraMood('happy', 'Installing 4D Pocket Tracker to your device... ✨', 2500);
+              }
+            } catch (err) {
+              console.error('Install prompt error:', err);
+            }
+          } else {
+            // Show friendly manual Add-to-Home-Screen guide (especially for iOS Safari)
+            installModal.classList.remove('hidden');
+            installModal.classList.add('flex');
+          }
+        });
+      }
+
+      if (installModalCloseBtn) {
+        installModalCloseBtn.addEventListener('click', () => {
+          installModal.classList.add('hidden');
+          installModal.classList.remove('flex');
+        });
+      }
+      if (installModal) {
+        installModal.addEventListener('click', (e) => {
+          if (e.target === installModal) {
+            installModal.classList.add('hidden');
+            installModal.classList.remove('flex');
+          }
+        });
+      }
+
+      // Generate a crisp PNG apple-touch-icon on the fly if icon.png isn't uploaded yet
+      try {
+        const iconImg = new Image();
+        iconImg.onload = () => {
+          const c = document.createElement('canvas');
+          c.width = 180; c.height = 180;
+          const ic = c.getContext('2d');
+          ic.fillStyle = '#FFFFFF';
+          ic.fillRect(0, 0, 180, 180);
+          ic.drawImage(iconImg, 0, 0, 180, 180);
+          const link = document.getElementById('apple-touch-icon-link');
+          if (link) link.href = c.toDataURL('image/png');
+        };
+        iconImg.onerror = () => {
+          if (!iconImg.dataset.fallback) {
+            iconImg.dataset.fallback = '1';
+            iconImg.src = './icon.svg';
+          }
+        };
+        iconImg.src = './icon.png';
+      } catch (err) { /* ignore */ }
+
+      // Register Service Worker for offline caching & PWA installability
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('./sw.js').catch((err) => {
+            console.warn('Service Worker registration skipped:', err);
+          });
+        });
       }
 
       renderAll();
